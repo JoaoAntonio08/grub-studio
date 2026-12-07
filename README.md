@@ -5,10 +5,35 @@ arrastáveis, `theme.txt` ao vivo, simulador do boot e gravação do teste em v�
 
 ## Abrir
 
+### Pelo GrubStudio.exe
+
+Dê dois cliques em `GrubStudio.exe`. Ele abre numa janela própria, sem console e sem precisar instalar o Node.
+Ao fechar a janela, o app encerra. Se você abrir o .exe de novo com ele já aberto, ele só traz a janela de volta.
+
+- Os temas salvos vão para `Documentos\GRUB Studio\`.
+- O cache da galeria, a janela e o log (`grubstudio.log`) ficam em `%LOCALAPPDATA%\GrubStudio\`.
+- O .exe não é assinado, então o Windows pode mostrar o aviso do SmartScreen na primeira vez ("Mais informações" e depois "Executar assim mesmo").
+
+Para gerar o .exe a partir do código (precisa do Node 22 ou mais novo):
 ```powershell
-node GrubStudio\servidor.mjs
+npm install
+npm run exe
 ```
-Depois abra http://127.0.0.1:4870. Também dá para abrir `studio/index.html` direto, mas aí o botão "Salvar em exportado/" some e só fica o .zip.
+O arquivo sai em `dist\GrubStudio.exe`.
+
+### Pelo código
+
+```powershell
+node servidor.cjs
+```
+Depois abra http://127.0.0.1:4870. Nesse modo, os temas vão para `exportado/` e o cache para `galeria-cache/`.
+Também dá para abrir `studio/index.html` direto, mas aí os botões "Salvar tema" e "Testar no GRUB" somem e só fica o .zip.
+
+## Do tema ao GRUB de verdade
+
+1. Monte o tema e clique em **Salvar tema**. A pasta vai para `Documentos\GRUB Studio\grub-tema-<nome>`.
+2. Clique em **Testar no GRUB** para ver o GRUB real numa máquina virtual (QEMU pelo WSL). Na primeira vez, se faltar algo, o app oferece "Instalar agora".
+3. Para usar no Zorin, copie a pasta para lá e rode `sudo ./install.sh` dentro dela. Para desfazer: `sudo ./install.sh --remover`.
 
 ## O que tem
 
@@ -37,9 +62,9 @@ Depois abra http://127.0.0.1:4870. Também dá para abrir `studio/index.html` di
 O código do GRUB Studio é MIT (veja `LICENSE`). Os temas da galeria não fazem parte deste repositório.
 Eles são baixados do repositório de cada autor e seguem a licença de lá: MIT para Minegrub, Catppuccin, Fallout e Poly dark, e GPL-3.0 para grub2-themes, Elegant e distro-grub-themes.
 
-## Testar no WSL (grub2-theme-preview)
+## Testar no WSL à mão (grub2-theme-preview)
 
-No Ubuntu do WSL, uma vez:
+O botão "Testar no GRUB" faz isto sozinho. Para rodar à mão, no Ubuntu do WSL, uma vez:
 ```bash
 sudo apt install -y pipx grub-common grub-pc-bin grub-efi-amd64-bin qemu-system-x86 ovmf mtools xorriso fontconfig fonts-dejavu-core
 pipx install grub2-theme-preview

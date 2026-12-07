@@ -1,0 +1,16 @@
+{
+  "name": "grub-studio",
+  "version": "1.0.0",
+  "description": "Editor visual de temas do GRUB2: camadas, simulador do boot em vídeo e galeria de temas prontos",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "dev": "node servidor.cjs",
+    "app": "node servidor.cjs --app",
+    "exe": "node build/construir.mjs"
+  },
+  "devDependencies": {
+    "postject": "^1.0.0-alpha.6",
+    "rcedit": "^4.0.1"
+  }
+}

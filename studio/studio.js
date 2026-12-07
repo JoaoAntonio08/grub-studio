@@ -837,10 +837,35 @@ let servidorOk = false;
 async function salvarNoServidor() {
   const arqs = await arquivosDoTema();
   const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
-  const r = await fetch("/api/salvar", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pasta: `grub-tema-${P.nome}`, arquivos: arqs.map((a) => ({ caminho: a.caminho, base64: b64(a.dados) })) }) });
+  const r = await postar("/api/salvar", { pasta: `grub-tema-${P.nome}`, arquivos: arqs.map((a) => ({ caminho: a.caminho, base64: b64(a.dados) })) });
   const j = await r.json().catch(() => ({}));
-  aviso(r.ok ? `Salvo em ${j.destino}` : `Erro ao salvar: ${j.erro || r.status}`);
+  if (!r.ok) { aviso(`Erro ao salvar: ${j.erro || r.status}`); throw new Error(j.erro || r.status); }
   return j;
+}
+const postar = (url, corpo) => fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-grubstudio": "1" }, body: JSON.stringify(corpo || {}) });
+async function salvarTema() {
+  const j = await salvarNoServidor();
+  aviso(`Tema salvo em ${j.destino}. Para instalar no Zorin, copie a pasta e rode: sudo ./install.sh`, ["Abrir pasta", () => postar("/api/abrir-pasta", { pasta: j.pasta })], 9000);
+}
+async function testarNoGrub() {
+  const b = $("#bTestarGrub"), rot = b.textContent;
+  b.disabled = true; b.textContent = "Preparando…";
+  try {
+    const j = await salvarNoServidor();
+    const r = await postar("/api/testar", { pasta: j.pasta });
+    const e = await r.json().catch(() => ({}));
+    if (e.erro === "sem-wsl") return aviso("Para testar num GRUB de verdade o Windows precisa do WSL (Ubuntu). Instale com  wsl --install  num terminal como administrador e reinicie o PC.", null, 15000);
+    if (e.erro === "sem-ferramentas") return aviso("Falta instalar o QEMU e o grub2-theme-preview no WSL (uma vez só, sem senha).", ["Instalar agora", () => postar("/api/preparar-teste").then(() => aviso("Abri uma janela instalando. Quando ela disser Pronto, clique em Testar no GRUB de novo.", null, 9000))], 15000);
+    if (!r.ok) return aviso("Não deu para testar: " + (e.erro || r.status));
+    aviso("Abrindo a máquina virtual… a janela do QEMU aparece em alguns segundos. Use ↑ ↓ e Enter nela.", null, 9000);
+    // acompanha: se o QEMU fechar com erro logo de cara, avisa
+    for (let i = 0; i < 30; i++) {
+      await new Promise((ok) => setTimeout(ok, 3000));
+      const s = await (await fetch("/api/testar/estado")).json();
+      if (!s.rodando) { if (s.codigo) aviso("O teste fechou com erro: " + s.saida.trim().split("\n").slice(-2).join(" "), ["Tentar de novo", testarNoGrub], 15000); break; }
+    }
+  } catch (e) { aviso("Não deu para testar: " + e.message); }
+  finally { b.disabled = false; b.textContent = rot; }
 }
 
 /* ===================== Importar pasta de tema ===================== */
@@ -1462,7 +1487,11 @@ let tNudge = 0;
 
 /* ===================== Avisos ===================== */
 let tToast = 0;
-function aviso(t) { const e = $("#toast"); e.textContent = t; e.style.display = "block"; clearTimeout(tToast); tToast = setTimeout(() => (e.style.display = "none"), 3500); }
+function aviso(t, acao, ms = 3500) {
+  const e = $("#toast"); e.textContent = t;
+  if (acao) { const b = document.createElement("button"); b.className = "mini prim"; b.textContent = acao[0]; b.onclick = () => { e.style.display = "none"; acao[1](); }; e.appendChild(b); }
+  e.style.display = "block"; clearTimeout(tToast); tToast = setTimeout(() => (e.style.display = "none"), ms);
+}
 function mostrarAviso(t) { const e = $("#avisoPalco"); e.textContent = t; e.style.display = t ? "block" : "none"; }
 
 /* ===================== Ligações ===================== */
@@ -1499,7 +1528,8 @@ $("#bTestar").onclick = () => comecar("vivo");
 $("#bTocar").onclick = () => comecar("tocando");
 $("#bGravar").onclick = gravarVideo;
 $("#bExportar").onclick = () => exportarZip().catch((e) => aviso("Erro ao exportar: " + e.message));
-$("#bSalvarPasta").onclick = () => salvarNoServidor().catch((e) => aviso("Erro: " + e.message));
+$("#bSalvarPasta").onclick = () => salvarTema().catch((e) => aviso("Erro: " + e.message));
+$("#bTestarGrub").onclick = () => testarNoGrub();
 $("#bCopiar").onclick = () => navigator.clipboard.writeText(gerarThemeTxt()).then(() => aviso("theme.txt copiado"));
 $("#bDesfazer").onclick = desfazer; $("#bRefazer").onclick = refazerF;
 $("#bNovo").onclick = () => { if (!confirm("Começar do modelo padrão? (o projeto atual se perde se não foi salvo)")) return; P = projetoPadrao(); selId = null; fundoSujo = true; cacheIcone.clear(); historico(); tudo(); };
@@ -1583,7 +1613,10 @@ $("#galeria").onclick = (e) => { if (e.target.id === "galeria") $("#galeria").hi
   if (document.fonts) document.fonts.ready.then(() => { fundoSujo = true; desenhar(); });
   try {
     const r = await fetch("/api/ping"); const j = await r.json();
-    if (j.grubstudio) { servidorOk = true; $("#bSalvarPasta").style.display = ""; }
+    if (j.grubstudio) {
+      servidorOk = true; $("#bSalvarPasta").style.display = ""; $("#bTestarGrub").style.display = "";
+      if (j.app) { document.title = "GRUB Studio"; setInterval(() => fetch("/api/vivo").catch(() => {}), 20000); fetch("/api/vivo"); }
+    }
   } catch { /* aberto como arquivo: só o .zip */ }
 })();
 

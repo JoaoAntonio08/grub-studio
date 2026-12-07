@@ -1,19 +1,47 @@
-// Servidor local do GRUB Studio: serve a pasta studio/ e deixa o botão
-// "Salvar em exportado/" gravar o tema direto em GrubStudio/exportado/.
-// Uso: node servidor.mjs   (porta 4870, só em 127.0.0.1)
-import http from "node:http";
-import { readFile, mkdir, writeFile, rm } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+// Motor do GRUB Studio: serve a interface, grava os temas, monta a galeria e chama o teste no WSL.
+//
+//   node servidor.cjs          modo desenvolvimento: usa as pastas do repositório (exportado/, galeria-cache/)
+//   node servidor.cjs --app    abre como aplicativo (janela própria, pastas do usuário)
+//   GrubStudio.exe             o mesmo que --app, com a interface embutida no executável
+"use strict";
+const http = require("node:http");
+const fs = require("node:fs");
+const { readFile, mkdir, writeFile, rm } = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const { spawn, execFileSync } = require("node:child_process");
 
-const RAIZ = path.dirname(fileURLToPath(import.meta.url));
-const STUDIO = path.join(RAIZ, "studio");
-const SAIDA = path.join(RAIZ, "exportado");
-const PORTA = Number(process.env.PORT) || 4870;
-const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".png": "image/png", ".json": "application/json" };
+let sea = null;
+try { sea = require("node:sea"); if (!sea.isSea()) sea = null; } catch { sea = null; }
+const MODO_APP = !!sea || process.argv.includes("--app");
+const RAIZ = sea ? path.dirname(process.execPath) : __dirname;
+const STUDIO = path.join(__dirname, "studio");
+const VERSAO = "1.0.0";
+
+// No modo app os dados ficam com o usuário: temas em Documentos\GRUB Studio, cache e janela em %LOCALAPPDATA%\GrubStudio.
+function pastaDocumentos() {
+  try {
+    const p = execFileSync("powershell.exe", ["-NoProfile", "-Command", "[Environment]::GetFolderPath('MyDocuments')"], { encoding: "utf8", windowsHide: true }).trim();
+    if (p) return p;
+  } catch { /* usa o padrão */ }
+  return path.join(os.homedir(), "Documents");
+}
+const DADOS = MODO_APP ? path.join(process.env.LOCALAPPDATA || os.homedir(), "GrubStudio") : RAIZ;
+const SAIDA = MODO_APP ? path.join(pastaDocumentos(), "GRUB Studio") : path.join(RAIZ, "exportado");
+fs.mkdirSync(DADOS, { recursive: true });
+const LOG = path.join(DADOS, "grubstudio.log");
+const log = (...a) => { const l = `[${new Date().toISOString()}] ${a.join(" ")}\n`; if (MODO_APP) fs.appendFileSync(LOG, l); else process.stdout.write(l); };
+
+// A interface vem do executável (SEA) ou da pasta studio/
+async function arquivoInterface(rel) {
+  if (sea) return Buffer.from(sea.getAsset(rel.replace(/^\//, "")));
+  const arq = path.join(STUDIO, rel);
+  if (!arq.startsWith(STUDIO + path.sep)) throw Object.assign(new Error("proibido"), { code: "ENOENT" });
+  return readFile(arq);
+}
 
 /* ===================== Galeria: temas prontos, baixados do GitHub de cada autor ===================== */
-const CACHE = path.join(RAIZ, "galeria-cache");
+const CACHE = path.join(DADOS, "galeria-cache");
 const DISTROS = "acer almalinux aorus apple arch-linux archcraft arco-linux artix-linux asrock asus-rog asus-tuf asus bedrock-linux centos chromeos debian deepin dell elementaryos endeavouros fedora framework framework13 freebsd fujitsu garuda gentoo gigabyte hp-omen hp-victus hp huawei kde-neon kingston kubuntu legion lenovo lg linux-lite linux-mint lubuntu manjaro medion msi mx-linux nixos nobara opensuse parabola pop-os proxmox razer rocky-linux samsung slackware solus supermicro system76 thinkpad toshiba ubuntu-mate ubuntu ultramarine vaio vanilla-os ventoy void-linux windows-10 windows-11 xero-linux zorin-os".split(" ");
 const op = (...v) => v.map((x) => (Array.isArray(x) ? { v: x[0], r: x[1] } : { v: x, r: x }));
 // Cada receita diz de onde vem cada arquivo do tema montado (o mesmo que o install.sh do autor faz).
@@ -158,11 +186,78 @@ async function lerCorpo(req, limite = 80 * 1024 * 1024) {
   return Buffer.concat(partes).toString("utf8");
 }
 
-http.createServer(async (req, res) => {
+/* ===================== Teste no WSL (grub2-theme-preview) ===================== */
+function rodar(cmd, args, ms = 20000) {
+  return new Promise((ok) => {
+    let saida = "";
+    let p;
+    try { p = spawn(cmd, args, { windowsHide: true }); } catch (e) { return ok({ codigo: -1, saida: e.message }); }
+    const t = setTimeout(() => p.kill(), ms);
+    p.stdout.on("data", (d) => (saida += d)); p.stderr.on("data", (d) => (saida += d));
+    p.on("error", (e) => { clearTimeout(t); ok({ codigo: -1, saida: e.message }); });
+    p.on("close", (codigo) => { clearTimeout(t); ok({ codigo, saida: saida.replace(/\0/g, "") }); });
+  });
+}
+async function estadoWsl() {
+  const lista = await rodar("wsl.exe", ["-l", "-q"]);
+  if (lista.codigo !== 0 || !lista.saida.trim()) return { wsl: false, ferramentas: false };
+  const f = await rodar("wsl.exe", ["--", "bash", "-lc", "command -v grub2-theme-preview >/dev/null || test -x ~/.local/bin/grub2-theme-preview"], 30000);
+  return { wsl: true, ferramentas: f.codigo === 0 };
+}
+let teste = { rodando: false, codigo: null, saida: "" };
+function testarNoWsl(pastaWin) {
+  teste = { rodando: true, codigo: null, saida: "" };
+  const p = spawn("wsl.exe", ["--cd", pastaWin, "--", "bash", "-lc", "bash testar.sh"], { windowsHide: true });
+  const junta = (d) => { teste.saida = (teste.saida + String(d)).slice(-4000); };
+  p.stdout.on("data", junta); p.stderr.on("data", junta);
+  p.on("error", (e) => { teste = { rodando: false, codigo: -1, saida: e.message }; });
+  p.on("close", (c) => { teste.rodando = false; teste.codigo = c; log("teste terminou com código", c); });
+}
+function prepararTeste() {
+  const ps1 = path.join(DADOS, "preparar-teste.ps1");
+  fs.writeFileSync(ps1, [
+    "$Host.UI.RawUI.WindowTitle = 'GRUB Studio - preparando o teste'",
+    "Write-Host 'Instalando no WSL o que o teste precisa (QEMU, GRUB, grub2-theme-preview).' -ForegroundColor Cyan",
+    "Write-Host 'Pode levar alguns minutos. Nao precisa de senha.' -ForegroundColor Cyan",
+    "wsl -u root -- bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get install -y pipx grub-common grub-pc-bin grub-efi-amd64-bin qemu-system-x86 ovmf mtools xorriso fontconfig fonts-dejavu-core'",
+    "wsl -- bash -lc 'pipx install grub2-theme-preview; pipx ensurepath'",
+    "Write-Host ''",
+    "Write-Host 'Pronto! Feche esta janela e clique em Testar no GRUB de novo.' -ForegroundColor Green",
+  ].join("\r\n"), "utf8");
+  spawn("cmd.exe", ["/c", "start", "", "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-File", ps1], { windowsHide: true, detached: true, stdio: "ignore" }).unref();
+}
+
+/* ===================== HTTP ===================== */
+let ultimoSinal = 0;
+const servidor = http.createServer(async (req, res) => {
   const json = (cod, obj) => { res.writeHead(cod, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
   try {
     const url = new URL(req.url, "http://x");
-    if (url.pathname === "/api/ping") return json(200, { grubstudio: true });
+    // Páginas de outros sites não conseguem mandar este cabeçalho para cá (o navegador exige CORS, que não liberamos).
+    if (req.method === "POST" && req.headers["x-grubstudio"] !== "1") return json(403, { erro: "pedido sem o cabeçalho do app" });
+    if (url.pathname === "/api/ping") return json(200, { grubstudio: true, app: MODO_APP, versao: VERSAO, temas: SAIDA });
+    if (url.pathname === "/api/vivo") { ultimoSinal = Date.now(); return json(200, { ok: true }); }
+    if (url.pathname === "/api/wsl") return json(200, await estadoWsl());
+    if (url.pathname === "/api/testar/estado") return json(200, teste);
+    if (url.pathname === "/api/testar" && req.method === "POST") {
+      const { pasta } = JSON.parse(await lerCorpo(req));
+      if (!seguro(pasta) || pasta.includes("/")) return json(400, { erro: "pasta inválida" });
+      const dir = path.join(SAIDA, pasta);
+      if (!fs.existsSync(path.join(dir, "testar.sh"))) return json(404, { erro: "salve o tema antes de testar" });
+      const w = await estadoWsl();
+      if (!w.wsl) return json(409, { erro: "sem-wsl" });
+      if (!w.ferramentas) return json(409, { erro: "sem-ferramentas" });
+      testarNoWsl(dir);
+      return json(200, { ok: true });
+    }
+    if (url.pathname === "/api/preparar-teste" && req.method === "POST") { prepararTeste(); return json(200, { ok: true }); }
+    if (url.pathname === "/api/abrir-pasta" && req.method === "POST") {
+      const { pasta } = JSON.parse(await lerCorpo(req));
+      const dir = pasta && seguro(pasta) && !pasta.includes("/") ? path.join(SAIDA, pasta) : SAIDA;
+      await mkdir(dir, { recursive: true });
+      spawn("explorer.exe", [dir], { detached: true, stdio: "ignore" }).unref();
+      return json(200, { ok: true });
+    }
     if (url.pathname === "/api/galeria") return json(200, GALERIA.map(publico));
     const mg = url.pathname.match(/^\/api\/galeria\/([\w-]+)\/(tema|previa)$/);
     if (mg) {
@@ -191,17 +286,59 @@ http.createServer(async (req, res) => {
         if (/\.(sh|txt|cfg)$/.test(a.caminho)) dados = Buffer.from(dados.toString("utf8").replace(/\r\n/g, "\n"));
         await writeFile(alvo, dados);
       }
-      return json(200, { destino: path.relative(RAIZ, destino), arquivos: arquivos.length });
+      return json(200, { destino, pasta, arquivos: arquivos.length });
     }
     let rel = decodeURIComponent(url.pathname);
     if (rel === "/") rel = "/index.html";
-    const arq = path.join(STUDIO, rel);
-    if (!arq.startsWith(STUDIO + path.sep)) return json(403, { erro: "proibido" });
-    const dados = await readFile(arq);
-    res.writeHead(200, { "content-type": TIPOS[path.extname(arq)] || "application/octet-stream", "cache-control": "no-store" });
+    if (!/^\/[\w.-]+$/.test(rel)) return json(404, { erro: "não encontrado" });
+    let dados;
+    try { dados = await arquivoInterface(rel); } catch { return json(404, { erro: "não encontrado" }); }
+    res.writeHead(200, { "content-type": TIPOS[path.extname(rel)] || "application/octet-stream", "cache-control": "no-store" });
     res.end(dados);
   } catch (e) {
     if (e.code === "ENOENT") return json(404, { erro: "não encontrado" });
+    log("erro", e.stack || e.message);
     json(500, { erro: e.message });
   }
-}).listen(PORTA, "127.0.0.1", () => console.log(`GRUB Studio em http://127.0.0.1:${PORTA}`));
+});
+
+/* ===================== Início ===================== */
+const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json" };
+function mostrarErro(msg) {
+  log("ERRO", msg);
+  if (!MODO_APP) return console.error(msg);
+  const texto = String(msg).replace(/'/g, "''");
+  try { execFileSync("powershell.exe", ["-NoProfile", "-Command", `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('${texto}', 'GRUB Studio') | Out-Null`], { windowsHide: true }); } catch { /* sem como avisar */ }
+}
+function encerrar() { log("encerrando"); servidor.close(); setTimeout(() => process.exit(0), 300); }
+// Janela própria: Edge em modo aplicativo com perfil separado (lembra o projeto entre aberturas).
+function abrirJanela(url) {
+  const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean)
+    .map((b) => path.join(b, "Microsoft", "Edge", "Application", "msedge.exe")).find((f) => fs.existsSync(f));
+  if (!edge) { spawn("cmd.exe", ["/c", "start", "", url], { windowsHide: true, detached: true, stdio: "ignore" }).unref(); return null; }
+  const p = spawn(edge, [`--app=${url}`, `--user-data-dir=${path.join(DADOS, "janela")}`, "--window-size=1600,960", "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"], { stdio: "ignore" });
+  log("janela aberta", url);
+  return p;
+}
+function iniciar(porta) {
+  servidor.once("error", async (e) => {
+    if (e.code !== "EADDRINUSE") return mostrarErro(`Não consegui iniciar: ${e.message}`);
+    // Já tem um GRUB Studio aberto? Então só mostra a janela dele.
+    try {
+      const r = await fetch(`http://127.0.0.1:${porta}/api/ping`).then((x) => x.json());
+      if (r.grubstudio) { if (MODO_APP) abrirJanela(`http://127.0.0.1:${porta}/`); log("já estava aberto"); return setTimeout(() => process.exit(0), 1500); }
+    } catch { /* a porta é de outro programa */ }
+    iniciar(0);
+  });
+  servidor.listen(porta, "127.0.0.1", () => {
+    const url = `http://127.0.0.1:${servidor.address().port}/`;
+    log(`GRUB Studio ${VERSAO} em ${url} · temas em ${SAIDA}`);
+    if (!MODO_APP) return;
+    const janela = abrirJanela(url);
+    if (janela) janela.on("exit", () => { log("janela fechada"); encerrar(); });
+    // Reserva: se a interface parar de dar sinal por 3 minutos (navegador fechado), o app sai sozinho.
+    setInterval(() => { if (ultimoSinal && Date.now() - ultimoSinal > 180000) encerrar(); }, 15000);
+  });
+}
+process.on("uncaughtException", (e) => mostrarErro(e.stack || e.message));
+iniciar(Number(process.env.PORT) || 4870);

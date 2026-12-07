@@ -3,4 +3,8 @@ galeria-cache/
 # Temas exportados localmente
 exportado/
 node_modules/
+# Saídas do build do .exe
+dist/
+build/sea-prep.blob
+build/sea-config.json
 *.log
