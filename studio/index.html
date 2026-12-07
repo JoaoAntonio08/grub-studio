@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>GRUB Studio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --bg:#121317; --painel:#1a1c22; --painel2:#20232b; --linha:#2c3039; --texto:#e6e8ee; --fraco:#8b92a3;
+    --acento:#7aa2ff; --acento2:#5b7fe0; --perigo:#ff6b6b; --ok:#57d39a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--texto);font:13px/1.4 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+  button,select,input,textarea{font:inherit;color:inherit}
+  button{background:var(--painel2);border:1px solid var(--linha);border-radius:6px;padding:5px 10px;cursor:pointer}
+  button:hover{border-color:#3d4350;background:#262a33}
+  button.prim{background:var(--acento2);border-color:var(--acento2);color:#fff}
+  button.prim:hover{background:var(--acento)}
+  button.mini{padding:2px 6px;font-size:12px}
+  button.ativo{border-color:var(--acento);color:var(--acento)}
+  input[type=text],input[type=number],select,textarea{background:#14161b;border:1px solid var(--linha);border-radius:5px;padding:4px 6px;width:100%}
+  input[type=color]{width:34px;height:26px;border:1px solid var(--linha);border-radius:5px;background:none;padding:1px;cursor:pointer}
+  input[type=range]{width:100%;accent-color:var(--acento)}
+  #app{display:grid;grid-template-rows:46px 1fr 210px;grid-template-columns:250px 1fr 290px;height:100vh}
+  header{grid-column:1/4;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--painel);border-bottom:1px solid var(--linha)}
+  header .logo{font-weight:700;letter-spacing:.3px;margin-right:8px}
+  header .logo b{color:var(--acento)}
+  header .esp{flex:1}
+  header input#nomeTema{width:150px}
+  aside{background:var(--painel);overflow:auto;border-right:1px solid var(--linha)}
+  aside.dir{border-right:0;border-left:1px solid var(--linha)}
+  h3{margin:0;padding:10px 12px 6px;font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--fraco);display:flex;align-items:center;gap:6px}
+  h3 .esp{flex:1}
+  .lista{padding:0 6px 8px}
+  .item{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:6px;cursor:pointer;border:1px solid transparent}
+  .item:hover{background:#22252d}
+  .item.sel{background:#253150;border-color:#34477a}
+  .item .nome{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .olho{opacity:.8;width:18px;text-align:center}
+  .item .olho.off{opacity:.25}
+  .item .acoes{display:none;gap:2px}
+  .item:hover .acoes,.item.sel .acoes{display:flex}
+  .item .acoes button{padding:0 5px;font-size:11px;border-radius:4px}
+  .tag{font-size:10px;color:var(--fraco);border:1px solid var(--linha);border-radius:4px;padding:0 4px}
+  #palco{position:relative;display:flex;align-items:center;justify-content:center;background:#0b0c0f;overflow:hidden}
+  #palco canvas{max-width:calc(100% - 24px);max-height:calc(100% - 24px);box-shadow:0 10px 40px #000a;background:#000;cursor:default}
+  #palco .aviso{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:#000c;border:1px solid var(--linha);padding:4px 10px;border-radius:20px;font-size:12px;color:var(--fraco);pointer-events:none;display:none}
+  .props{padding:4px 12px 16px}
+  .campo{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:6px;margin:5px 0}
+  .campo label{color:var(--fraco);font-size:12px}
+  .campo .linha{display:flex;gap:6px;align-items:center}
+  .grupo{margin:10px 0 4px;padding-top:8px;border-top:1px solid var(--linha);font-size:11px;color:var(--acento);text-transform:uppercase;letter-spacing:.6px}
+  .vazio{color:var(--fraco);padding:12px;font-size:12px}
+  footer{grid-column:1/4;display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--linha);background:var(--painel);min-height:0}
+  footer>section{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--linha)}
+  #codigo{flex:1;margin:0 10px 10px;background:#0e0f13;border:1px solid var(--linha);border-radius:6px;padding:8px;overflow:auto;font:12px/1.45 Consolas,monospace;color:#c9d1e6;white-space:pre}
+  .linhaTempo{padding:0 12px 10px;display:flex;flex-direction:column;gap:8px;min-height:0;flex:1}
+  .controles{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  #trilha{position:relative;height:42px;background:#14161b;border:1px solid var(--linha);border-radius:6px;cursor:pointer;flex:none}
+  #trilha .seg{position:absolute;top:0;bottom:0;border-right:1px solid #ffffff10;font-size:10px;color:#5d6475;padding:2px 3px}
+  #trilha .ev{position:absolute;top:16px;transform:translateX(-50%);background:var(--acento2);color:#fff;font-size:11px;border-radius:4px;padding:1px 5px;cursor:grab;white-space:nowrap}
+  #trilha .ev.enter{background:#c0742c}
+  #trilha .cabeca{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ok);pointer-events:none}
+  #trilha .fimTimeout{position:absolute;top:0;bottom:0;border-left:2px dashed #ff6b6b88;pointer-events:none}
+  .nota{font-size:11.5px;color:var(--fraco)}
+  .nota b{color:var(--texto)}
+  .menuAdd{position:relative;display:inline-block}
+  .menuAdd .pop{display:none;position:absolute;right:0;top:100%;z-index:10;background:var(--painel2);border:1px solid var(--linha);border-radius:8px;padding:4px;min-width:200px;box-shadow:0 8px 30px #0008;text-transform:none;letter-spacing:0}
+  .menuAdd.aberto .pop{display:block}
+  .pop button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 8px;font-size:13px;color:var(--texto)}
+  .pop button:hover{background:#2b3040}
+  .entr{display:grid;grid-template-columns:1fr 92px 22px;gap:4px;margin:4px 0}
+  #toast{position:fixed;bottom:230px;left:50%;transform:translateX(-50%);background:#20232b;border:1px solid var(--linha);padding:8px 14px;border-radius:8px;display:none;z-index:50;box-shadow:0 8px 30px #0008}
+  body.gravando #bGravar{color:var(--perigo);border-color:var(--perigo)}
+  .modal{position:fixed;inset:0;background:#000a;z-index:40;display:flex;align-items:center;justify-content:center}
+  .modal[hidden]{display:none}
+  .caixaModal{background:var(--painel);border:1px solid var(--linha);border-radius:12px;width:min(1180px,94vw);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px #000c}
+  #cartoes{overflow:auto;min-height:0;flex:1;padding:0 18px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));grid-auto-rows:max-content;gap:12px}
+  .cartao{background:var(--painel2);border:1px solid var(--linha);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+  .cartao img{width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;display:block}
+  .cartao .corpo{padding:10px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+  .cartao .titulo{font-weight:600}
+  .cartao .vars{display:grid;grid-template-columns:70px 1fr;gap:4px 6px;align-items:center;font-size:12px;color:var(--fraco)}
+  .cartao .botoes{display:flex;gap:6px;margin-top:auto;padding-top:6px}
+  .cartao .botoes button{flex:1}
+  .cartao a{color:var(--acento);font-size:12px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">GRUB <b>Studio</b></div>
+    <span class="nota">pasta do tema:</span><input id="nomeTema" type="text" title="Nome da pasta em /boot/grub/themes">
+    <button id="bDesfazer" title="Desfazer (Ctrl+Z)">↶</button><button id="bRefazer" title="Refazer (Ctrl+Y)">↷</button>
+    <span class="esp"></span>
+    <button id="bNovo">Novo</button>
+    <button id="bGaleria" class="ativo" title="Temas prontos: abrir para personalizar ou pegar peças">Galeria de temas</button>
+    <button id="bAbrirTema" title="Abrir a pasta de um tema existente (com theme.txt), como os do grub2-themes">Importar pasta de tema…</button>
+    <button id="bAbrirProj">Abrir projeto…</button>
+    <button id="bSalvarProj">Salvar projeto</button>
+    <button id="bSalvarPasta" title="Grava em GrubStudio/exportado/ (só com o servidor local)" style="display:none">Salvar em exportado/</button>
+    <button id="bExportar" class="prim">Exportar tema (.zip)</button>
+    <input id="fTema" type="file" webkitdirectory multiple hidden>
+    <input id="fProj" type="file" accept=".json" hidden>
+    <input id="fImg" type="file" accept="image/*" hidden>
+  </header>
+
+  <aside>
+    <h3>Componentes do GRUB <span class="esp"></span>
+      <span class="menuAdd"><button class="mini">+ adicionar</button><span class="pop" data-grupo="comp">
+        <button data-add="boot_menu">Menu de boot</button>
+        <button data-add="label">Texto fixo</button>
+        <button data-add="label_timeout">Texto da contagem (%d)</button>
+        <button data-add="label_teclas">Dica de teclas</button>
+        <button data-add="progress_bar">Barra da contagem</button>
+        <button data-add="image">Imagem…</button>
+      </span></span>
+    </h3>
+    <div class="lista" id="listaComp"></div>
+    <h3>Fundo · vira background.png <span class="esp"></span>
+      <span class="menuAdd"><button class="mini">+ camada</button><span class="pop" data-grupo="cam">
+        <button data-add="solido">Cor sólida</button>
+        <button data-add="gradiente">Degradê</button>
+        <button data-add="brilho">Brilho radial</button>
+        <button data-add="imagem">Imagem…</button>
+        <button data-add="texto">Texto</button>
+        <button data-add="forma">Forma</button>
+        <button data-add="desfoque">Desfoque (do que está abaixo)</button>
+        <button data-add="ruido">Granulado</button>
+        <button data-add="vinheta">Vinheta</button>
+      </span></span>
+    </h3>
+    <div class="lista" id="listaCam"></div>
+    <h3>Entradas simuladas <span class="esp"></span><button class="mini" id="bAddEntrada">+</button></h3>
+    <div class="props" id="entradas"></div>
+  </aside>
+
+  <main id="palco">
+    <canvas id="tela" width="1920" height="1080" tabindex="0"></canvas>
+    <div class="aviso" id="avisoPalco"></div>
+  </main>
+
+  <aside class="dir">
+    <h3 id="tituloProps">Propriedades</h3>
+    <div id="props"></div>
+  </aside>
+
+  <footer>
+    <section>
+      <h3>theme.txt <span class="esp"></span>
+        <label class="nota" style="text-transform:none;letter-spacing:0"><input type="checkbox" id="chkPx"> posições em px fixos</label>
+        <button class="mini" id="bCopiar">Copiar</button></h3>
+      <div id="codigo"></div>
+    </section>
+    <section style="border-right:0">
+      <h3>Teste em vídeo · roteiro <span class="esp"></span><span class="nota" id="tempoTxt">0,0 s</span></h3>
+      <div class="linhaTempo">
+        <div class="controles">
+          <button id="bTestar" title="Use ↑ ↓ Enter de verdade; Esc sai. Suas teclas viram o roteiro.">▶ Testar ao vivo</button>
+          <button id="bTocar">▶ Tocar roteiro</button>
+          <button id="bGravar">⏺ Gravar vídeo</button>
+          <span class="nota">contagem</span><input id="nTimeout" type="number" min="1" max="60" style="width:56px">
+          <span class="nota">s · padrão</span><select id="sPadrao" style="width:auto;max-width:170px"></select>
+          <button class="mini" id="bLimparRoteiro">limpar roteiro</button>
+        </div>
+        <div id="trilha"></div>
+        <div class="nota">Clique na trilha para ir a um instante e arraste as teclas para mudar de lugar. Clique direito na trilha adiciona <b>↓</b>, com Shift adiciona <b>↑</b> e com Alt adiciona <b>Enter</b>. Clique direito numa tecla para apagá-la.
+        O GRUB não toca animação, então o vídeo mostra só o que ele faz de verdade: a contagem, a barra, a troca de seleção e o boot.</div>
+      </div>
+    </section>
+  </footer>
+</div>
+<div id="toast"></div>
+<div id="galeria" class="modal" hidden>
+  <div class="caixaModal">
+    <h3 style="font-size:13px;padding:14px 18px 4px">Galeria de temas prontos <span class="esp"></span><button class="mini" id="bFecharGaleria">✕</button></h3>
+    <div class="nota" style="padding:0 18px 10px">Os arquivos são baixados na hora do GitHub de cada autor e ficam guardados em <b>GrubStudio/galeria-cache</b>.
+      <b>Abrir</b> carrega o tema inteiro para você personalizar. <b>Pegar peças</b> traz o menu, os textos, as imagens e as fontes dele para dentro do seu projeto, com o fundo dele entrando como camada oculta.</div>
+    <div id="cartoes"></div>
+  </div>
+</div>
+<script src="studio.js"></script>
+</body>
+</html>

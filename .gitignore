@@ -1,0 +1,6 @@
+# Temas baixados da galeria (são dos autores, cada um no seu repositório)
+galeria-cache/
+# Temas exportados localmente
+exportado/
+node_modules/
+*.log
