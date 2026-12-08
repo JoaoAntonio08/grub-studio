@@ -16,7 +16,7 @@ try { sea = require("node:sea"); if (!sea.isSea()) sea = null; } catch { sea = n
 const MODO_APP = !!sea || process.argv.includes("--app");
 const RAIZ = sea ? path.dirname(process.execPath) : __dirname;
 const STUDIO = path.join(__dirname, "studio");
-const VERSAO = "1.0.0";
+const VERSAO = "1.0.1";
 
 // No modo app os dados ficam com o usuário: temas em Documentos\GRUB Studio, cache e janela em %LOCALAPPDATA%\GrubStudio.
 function pastaDocumentos() {
@@ -233,6 +233,7 @@ const servidor = http.createServer(async (req, res) => {
   const json = (cod, obj) => { res.writeHead(cod, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
   try {
     const url = new URL(req.url, "http://x");
+    if (process.env.GS_DEBUG) log(req.method, req.url);
     // Páginas de outros sites não conseguem mandar este cabeçalho para cá (o navegador exige CORS, que não liberamos).
     if (req.method === "POST" && req.headers["x-grubstudio"] !== "1") return json(403, { erro: "pedido sem o cabeçalho do app" });
     if (url.pathname === "/api/ping") return json(200, { grubstudio: true, app: MODO_APP, versao: VERSAO, temas: SAIDA });
@@ -316,10 +317,13 @@ function abrirJanela(url) {
   const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean)
     .map((b) => path.join(b, "Microsoft", "Edge", "Application", "msedge.exe")).find((f) => fs.existsSync(f));
   if (!edge) { spawn("cmd.exe", ["/c", "start", "", url], { windowsHide: true, detached: true, stdio: "ignore" }).unref(); return null; }
-  const p = spawn(edge, [`--app=${url}`, `--user-data-dir=${path.join(DADOS, "janela")}`, "--window-size=1600,960", "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"], { stdio: "ignore" });
+  const p = spawn(edge, [`--app=${url}`, `--user-data-dir=${path.join(DADOS, "janela")}`, "--window-size=1600,960", "--no-first-run", "--no-default-browser-check", "--disable-features=Translate", "--disable-background-mode"], { stdio: "ignore" });
+  p.inicio = Date.now();
   log("janela aberta", url);
   return p;
 }
+// Quanto tempo o app espera sem sinal da tela antes de sair (a tela manda /api/vivo a cada 10 s).
+const SEM_SINAL_MS = 45000, SEM_TELA_MS = 120000;
 function iniciar(porta) {
   servidor.once("error", async (e) => {
     if (e.code !== "EADDRINUSE") return mostrarErro(`Não consegui iniciar: ${e.message}`);
@@ -334,11 +338,21 @@ function iniciar(porta) {
     const url = `http://127.0.0.1:${servidor.address().port}/`;
     log(`GRUB Studio ${VERSAO} em ${url} · temas em ${SAIDA}`);
     if (!MODO_APP) return;
+    const comeco = Date.now();
     const janela = abrirJanela(url);
-    if (janela) janela.on("exit", () => { log("janela fechada"); encerrar(); });
-    // Reserva: se a interface parar de dar sinal por 3 minutos (navegador fechado), o app sai sozinho.
-    setInterval(() => { if (ultimoSinal && Date.now() - ultimoSinal > 180000) encerrar(); }, 15000);
+    // Se o Edge sai logo de cara, ele só passou a janela para outro processo do Edge (que continua aberto):
+    // não é a janela fechando. Nesse caso quem decide o fim é o sinal de vida da tela.
+    if (janela) janela.on("exit", () => {
+      if (Date.now() - janela.inicio < 15000) return log("o Edge passou a janela para outro processo; seguindo pelo sinal da tela");
+      if (ultimoSinal && Date.now() - ultimoSinal < SEM_SINAL_MS) { log("janela fechada"); encerrar(); }
+    });
+    setInterval(() => {
+      const agora = Date.now();
+      if (ultimoSinal && agora - ultimoSinal > SEM_SINAL_MS) { log("a tela parou de dar sinal"); encerrar(); }
+      else if (!ultimoSinal && agora - comeco > SEM_TELA_MS) { log("a tela nunca abriu"); encerrar(); }
+    }, 5000);
   });
 }
 process.on("uncaughtException", (e) => mostrarErro(e.stack || e.message));
+log(`iniciando (pid ${process.pid}, ${process.execPath})`);
 iniciar(Number(process.env.PORT) || 4870);

@@ -1,6 +1,6 @@
 {
   "name": "grub-studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Editor visual de temas do GRUB2: camadas, simulador do boot em vídeo e galeria de temas prontos",
   "private": true,
   "license": "MIT",

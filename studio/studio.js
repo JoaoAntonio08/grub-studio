@@ -1561,7 +1561,7 @@ addEventListener("resize", () => renderTrilha());
 /* ===================== Galeria de temas prontos ===================== */
 let catalogo = null;
 async function abrirGaleria() {
-  if (!servidorOk) return aviso("A galeria precisa do servidor local: rode  node GrubStudio\\servidor.mjs  e abra http://127.0.0.1:4870");
+  if (!servidorOk) return aviso("A galeria precisa do servidor local: abra pelo GrubStudio.exe (ou rode  node servidor.cjs).");
   $("#galeria").hidden = false;
   if (!catalogo) catalogo = await (await fetch("/api/galeria")).json();
   const el = $("#cartoes"); el.innerHTML = "";
@@ -1611,14 +1611,33 @@ $("#galeria").onclick = (e) => { if (e.target.id === "galeria") $("#galeria").hi
   tudo();
   precarregarImagens();
   if (document.fonts) document.fonts.ready.then(() => { fundoSujo = true; desenhar(); });
-  try {
-    const r = await fetch("/api/ping"); const j = await r.json();
-    if (j.grubstudio) {
-      servidorOk = true; $("#bSalvarPasta").style.display = ""; $("#bTestarGrub").style.display = "";
-      if (j.app) { document.title = "GRUB Studio"; setInterval(() => fetch("/api/vivo").catch(() => {}), 20000); fetch("/api/vivo"); }
-    }
-  } catch { /* aberto como arquivo: só o .zip */ }
+  if (location.protocol === "file:") return; // aberto como arquivo: só o .zip
+  let j = null;
+  for (let i = 0; i < 6 && !j; i++) {
+    try { const r = await fetch("/api/ping", { cache: "no-store" }); if (r.ok) j = await r.json(); } catch { /* tenta de novo */ }
+    if (!j) await new Promise((ok) => setTimeout(ok, 500));
+  }
+  if (!j?.grubstudio) return;
+  servidorOk = true; $("#bSalvarPasta").style.display = ""; $("#bTestarGrub").style.display = "";
+  if (j.app) {
+    document.title = "GRUB Studio";
+    let falhas = 0, relogio = 0;
+    const sinal = () => fetch("/api/vivo", { cache: "no-store" })
+      .then(() => { falhas = 0; })
+      .catch(() => { if (++falhas >= 2) { clearInterval(relogio); appFechado(); } });
+    sinal(); relogio = setInterval(sinal, 10000);
+  }
 })();
+// O app (o .exe) saiu: troca a tela por um aviso em vez da página de erro do navegador.
+function appFechado() {
+  if (document.getElementById("appFechado")) return;
+  try { localStorage.setItem("grubstudio", JSON.stringify(P)); } catch { /* sem espaço */ }
+  const d = document.createElement("div");
+  d.id = "appFechado";
+  d.style.cssText = "position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:rgba(8,10,20,.92);color:#e8ecf5;font:16px system-ui;text-align:center;padding:24px";
+  d.innerHTML = "<div><b style='font-size:20px'>O GRUB Studio foi fechado.</b><p>Seu projeto ficou guardado. Feche esta janela e abra o GrubStudio.exe de novo.</p></div>";
+  document.body.appendChild(d);
+}
 
 // Ganchos para testes automatizados
 window.GrubStudio = { get projeto() { return P; }, gerarThemeTxt, gerarInstallSh, arquivosDoTema, estadoEm, parseThemeTxt, salvarNoServidor, Zip, importarMapa, mapaDeGaleria, pf2De };
